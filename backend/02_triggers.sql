@@ -12,3 +12,10 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+DROP TRIGGER IF EXISTS trg_historial_cita ON citas;
+
+CREATE TRIGGER trg_historial_cita
+AFTER INSERT ON citas
+FOR EACH ROW
+EXECUTE FUNCTION fn_trg_registrar_historial_cita();
