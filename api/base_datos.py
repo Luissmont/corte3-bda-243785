@@ -5,17 +5,14 @@ from dotenv import load_dotenv
 
 load_dotenv(dotenv_path="../.env")
 
-DB_URL = f"postgresql://postgres:{os.getenv('POSTGRES_PASSWORD')}@localhost:5432/clinica_vet"
+DB_URL = (
+    f"postgresql://{os.getenv('DB_USER')}:{os.getenv('POSTGRES_PASSWORD')}"
+    f"@{os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}/{os.getenv('DB_NAME')}"
+)
 
 def obtener_conexion(rol_usuario: str, vet_id: int = None):
-    """
-    Crea una conexión a la base de datos e inyecta la identidad del usuario actual
-    para que PostgreSQL aplique las políticas de RLS correctamente.
-    """
     conn = psycopg.connect(DB_URL)
-    
     conn.autocommit = False 
-    
     cursor = conn.cursor(row_factory=dict_row)
     
     try:
@@ -37,7 +34,6 @@ def obtener_conexion(rol_usuario: str, vet_id: int = None):
     return conn, cursor
 
 def cerrar_conexion(conn, cursor):
-    """Cierra el cursor y la conexión de forma segura."""
     if cursor:
         cursor.close()
     if conn:

@@ -5,11 +5,11 @@ services:
     image: postgres:16-alpine
     container_name: vet_db
     environment:
-      POSTGRES_USER: postgres
+      POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: clinica_vet
+      POSTGRES_DB: ${DB_NAME}
     ports:
-      - "5432:5432"
+      - "${DB_PORT}:5432"
     volumes:
       - ./schema_corte3.sql:/docker-entrypoint-initdb.d/00_schema.sql
     restart: unless-stopped
