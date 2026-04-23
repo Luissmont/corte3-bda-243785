@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import traceback
 
 from base_datos import obtener_conexion, cerrar_conexion
 
@@ -40,6 +41,20 @@ class AplicarVacunaRequest(BaseModel):
     vacuna_id: int
     costo: float
 
+_PALABRAS_PERMISO = ("permission", "privilege", "denied", "permiso", "privilegio")
+
+def _clasificar_error(e: Exception) -> HTTPException:
+    """Convierte una excepción de BD en el HTTPException adecuado."""
+    mensaje = str(e).lower()
+    if any(p in mensaje for p in _PALABRAS_PERMISO):
+        print(f"[403] Error de permisos detectado: {e}")
+        return HTTPException(
+            status_code=403,
+            detail="Permiso denegado por políticas de la base de datos. "
+                   "El rol activo no tiene acceso a este recurso."
+        )
+    return HTTPException(status_code=500, detail=str(e))
+
 def obtener_contexto_usuario(
     x_rol: str = Header(default="recepcion"), 
     x_vet_id: Optional[int] = Header(default=None)
@@ -64,11 +79,13 @@ def buscar_mascotas(q: str, contexto: dict = Depends(obtener_contexto_usuario)):
         termino_seguro = f"%{q}%"
         
         cursor.execute(query, (termino_seguro,))
-        resultados = cursor.fetchall()
+        resultados = [dict(r) for r in cursor.fetchall()]
         return {"mascotas": resultados}
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print("[ERROR en /mascotas/buscar]")
+        traceback.print_exc()
+        raise _clasificar_error(e)
     finally:
         cerrar_conexion(conn, cursor)
 
@@ -76,32 +93,42 @@ def buscar_mascotas(q: str, contexto: dict = Depends(obtener_contexto_usuario)):
 @app.get("/vacunacion-pendiente")
 def listar_vacunacion_pendiente(contexto: dict = Depends(obtener_contexto_usuario)):
     """
-    Listado de vacunas pendientes con integración de caché Redis.
+    Listado de vacunas pendientes con integración de caché Redis y fallback a PostgreSQL.
     """
     llave_cache = f"{CACHE_KEY_BASE}:{contexto['rol']}:{contexto['vet_id']}"
-    
-    datos_cache = redis_client.get(llave_cache)
-    if datos_cache:
-        print(f"[CACHE HIT] Entregando datos desde Redis: {llave_cache}")
-        return {"fuente": "redis", "datos": json.loads(datos_cache)}
 
+    try:
+        datos_cache = redis_client.get(llave_cache)
+        if datos_cache:
+            print(f"[CACHE HIT] Entregando datos desde Redis: {llave_cache}")
+            return {"fuente": "redis", "datos": json.loads(datos_cache)}
+    except redis.exceptions.RedisError as redis_err:
+        print(f"[ADVERTENCIA] Redis no disponible, fallback a BD: {repr(redis_err)}")
+
+    # ── Consultar PostgreSQL ──────────────────────────────────────────────────
     print(f"[CACHE MISS] Consultando base de datos para: {llave_cache}")
     conn = None
     cursor = None
     try:
         conn, cursor = obtener_conexion(contexto["rol"], contexto["vet_id"])
-        
+
         cursor.execute("SELECT * FROM v_mascotas_vacunacion_pendiente")
-        datos_bd = cursor.fetchall()
-        
-        redis_client.setex(llave_cache, TTL_SEGUNDOS, json.dumps(datos_bd))
-        
+        datos_bd = [dict(r) for r in cursor.fetchall()]
+
+        try:
+            redis_client.setex(llave_cache, TTL_SEGUNDOS, json.dumps(datos_bd))
+        except redis.exceptions.RedisError as redis_err:
+            print(f"[ADVERTENCIA] No se pudo guardar en Redis: {repr(redis_err)}")
+
         return {"fuente": "postgresql", "datos": datos_bd}
-        
+
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print("[ERROR en /vacunacion-pendiente]")
+        traceback.print_exc()
+        raise _clasificar_error(e)
     finally:
         cerrar_conexion(conn, cursor)
+
 
 
 @app.post("/vacunas/aplicar")
@@ -133,7 +160,8 @@ def aplicar_vacuna(req: AplicarVacunaRequest, contexto: dict = Depends(obtener_c
         return {"mensaje": "Registro exitoso", "id": id_nuevo}
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        traceback.print_exc()
+        raise _clasificar_error(e)
     finally:
         cerrar_conexion(conn, cursor)
 
