@@ -1,6 +1,11 @@
-ALTER TABLE mascotas ENABLE ROW LEVEL SECURITY;
-ALTER TABLE citas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mascotas          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mascotas          FORCE  ROW LEVEL SECURITY;
+
+ALTER TABLE citas             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE citas             FORCE  ROW LEVEL SECURITY;
+
 ALTER TABLE vacunas_aplicadas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vacunas_aplicadas FORCE  ROW LEVEL SECURITY;
 
 ALTER VIEW v_mascotas_vacunacion_pendiente SET (security_invoker = on);
 
